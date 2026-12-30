@@ -1,8 +1,8 @@
 # wcpotd
 
 Update a Linux Mint Cinnamon desktop to Wikimedia Commons' Picture of the Day.
-Each downloaded image and its attribution metadata are kept in
-`~/Pictures/wallpapers/iotd`.
+Downloaded images and their attribution metadata are kept in
+`/usr/share/backgrounds/iotd`.
 
 ## Install
 
@@ -15,38 +15,29 @@ cd wcpotd
 
 The installer copies the updater to `~/.local`, enables a systemd **user** timer
 for local midnight, adds a Cinnamon login startup entry, and immediately runs an
-update. It asks for `sudo` once to configure LightDM and create a shared,
-greeter-readable current-image file. When the computer is off at midnight,
-the startup entry fetches the current day's image on the next Cinnamon login.
-If the user systemd manager was stopped across the missed time, the timer is
-persistent and also catches up when it starts. If the immediate update cannot
-finish because the desktop or network is unavailable, the installer leaves the
-timer enabled and prints a manual retry command.
+update. It also installs a system timer and a boot service that prepares the
+image before LightDM starts. The installer asks for `sudo` to configure those
+system services and LightDM.
 
-The image archive lives outside the repository at
-`~/Pictures/wallpapers/iotd/YYYY-MM-DD.<extension>`. A same-name JSON file
-stores the Commons file link, artist, license, and description when available.
-The updater asks Commons for a thumbnail at the active display width, then
-Cinnamon uses its `zoom` picture mode.
+The image archive is `/usr/share/backgrounds/iotd/YYYY-MM-DD.<extension>`. A
+same-name JSON file stores the Commons file link, artist, license, and
+description when available. The installer moves images from the previous
+`~/Pictures/wallpapers/iotd` archive into the shared collection. The updater
+requests thumbnails at the display width recorded during install.
 
-The installer registers `~/Pictures/wallpapers/iotd` in Cinnamon's per-user
-background folder list (`~/.config/cinnamon/backgrounds/user-folders.lst`). The
-folder appears as **iotd** in the Cinnamon Backgrounds browser, and the browser
-can show all downloaded daily images. Images stay in the user's home directory;
-the installer keeps this archive separate from the greeter's copy. To let the
-pre-login Slick Greeter display the latest image, the updater also
-atomically publishes a readable copy at `/usr/share/backgrounds/iotd/.current`.
-Slick Greeter is configured in `/etc/lightdm/slick-greeter.conf` to use that path.
-The installer does not restart LightDM, so the new setting takes effect when
-the greeter next starts (for example, at the next reboot or display-manager
-restart). If a Slick Greeter config already exists, the installer backs it up
-and restores it on uninstall.
+The installer registers `/usr/share/backgrounds/iotd` in Cinnamon's per-user
+background folder list (`~/.config/cinnamon/backgrounds/user-folders.lst`). It
+appears as **iotd** in the Cinnamon Backgrounds browser. The system boot service
+publishes a readable `.current` image before the LightDM dependency starts, so
+the login screen can show today's image before authentication. If networking is
+unavailable at boot, LightDM still starts and keeps the last published image;
+the Cinnamon login startup can catch up after authentication. Existing Slick
+Greeter settings are backed up and restored on uninstall.
 
 ## Requirements
 
 - Linux Mint Cinnamon (X11)
-- Python 3, systemd user services, `gsettings`, `xrandr`, and `sudo` for initial
-  LightDM setup
+- Python 3, systemd services, `gsettings`, `xrandr`, and `sudo` for install
 - Network access to Wikimedia Commons
 
 If `xrandr` is missing, install it with `sudo apt install x11-xserver-utils`.
@@ -66,6 +57,13 @@ systemctl --user status wcpotd.timer
 journalctl --user -u wcpotd.service
 ```
 
+The pre-login fetch service is managed system-wide:
+
+```sh
+systemctl status wcpotd-fetch.timer
+sudo journalctl -u wcpotd-boot.service -u wcpotd-fetch.service
+```
+
 ## Uninstall
 
 From the cloned repository, run:
@@ -74,32 +72,29 @@ From the cloned repository, run:
 ./install.sh --uninstall
 ```
 
-This removes the installed updater, timer, and login entry. It keeps the
-wallpaper archive. If the installer added the `iotd` folder to Cinnamon's user
-folder list, uninstall removes that entry too. It also removes wcpotd's LightDM
-configuration and shared current-image copy; the greeter returns to Mint's
-configured default when it next starts.
+This removes the updater, system and user timers, boot dependency, and login
+entry. It keeps the wallpaper archive. If the installer added the `iotd` folder
+to Cinnamon's user folder list, uninstall removes that entry too. It restores
+any prior Slick Greeter settings; the greeter returns to Mint's configured
+default when it next starts.
 
 ## Pause and resume
 
-To stop automatic updates but keep the updater installed and the archive
-browsable, run:
+To stop automatic updates and the boot-time fetch while keeping the updater
+installed and the archive browsable, run:
 
 ```sh
 ./install.sh --disable
 ```
 
-To resume midnight and login updates, run:
+To resume midnight, boot-time, and login updates, run:
 
 ```sh
 ./install.sh --enable
 ```
 
-Enabling also runs an update immediately. The `iotd` folder remains available
-in Cinnamon Backgrounds while updates are paused. You can also control only the
-midnight timer with `systemctl --user disable --now wcpotd.timer` and
-`systemctl --user enable --now wcpotd.timer`, but the installer commands also
-update the login startup entry.
+Enabling also runs an update immediately. The `iotd` folder and last image
+remain available while updates are paused.
 
 ## Notes
 

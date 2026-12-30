@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import html
 import json
 import os
@@ -18,14 +19,16 @@ import urllib.request
 
 API = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "wcpotd/1.0 (personal wallpaper updater; contact via GitHub)"
-WALLPAPER_DIR = Path.home() / "Pictures" / "wallpapers" / "iotd"
+WALLPAPER_DIR = Path("/usr/share/backgrounds/iotd")
 LOGIN_WALLPAPER = Path("/usr/share/backgrounds/iotd/.current")
+API_TIMEOUT = float(os.environ.get("WCPOTD_API_TIMEOUT", "30"))
+DOWNLOAD_TIMEOUT = float(os.environ.get("WCPOTD_DOWNLOAD_TIMEOUT", "60"))
 
 
 def request_json(params: dict[str, str]) -> dict:
     url = API + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as response:
+    with urllib.request.urlopen(req, timeout=API_TIMEOUT) as response:
         return json.load(response)
 
 
@@ -90,8 +93,21 @@ def publish_login_wallpaper(image_path: Path) -> None:
             os.unlink(temp_name)
 
 
-def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
+def _update_locked(day: dt.date, apply_wallpaper: bool = True) -> Path:
     WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+    metadata_path = WALLPAPER_DIR / f"{day:%Y-%m-%d}.json"
+    if metadata_path.is_file():
+        try:
+            saved = json.loads(metadata_path.read_text())
+            cached_image = WALLPAPER_DIR / saved["image"]
+            if cached_image.is_file():
+                publish_login_wallpaper(cached_image)
+                if apply_wallpaper:
+                    subprocess.run(["gsettings", "set", "org.cinnamon.desktop.background", "picture-uri", cached_image.resolve().as_uri()], check=True)
+                    subprocess.run(["gsettings", "set", "org.cinnamon.desktop.background", "picture-options", "zoom"], check=True)
+                return cached_image
+        except (KeyError, OSError, json.JSONDecodeError):
+            pass
     file_title = potd_file(day)
     data = request_json({
         "action": "query", "format": "json", "prop": "imageinfo",
@@ -107,7 +123,7 @@ def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
     image_path = WALLPAPER_DIR / f"{day:%Y-%m-%d}{suffix.lower()}"
     if not image_path.exists():
         req = urllib.request.Request(image_url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=60) as response:
+        with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as response:
             content = response.read()
         if not content:
             raise RuntimeError("Wikimedia returned an empty image.")
@@ -115,6 +131,7 @@ def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
         try:
             with os.fdopen(fd, "wb") as out:
                 out.write(content)
+            os.chmod(temp_name, 0o644)
             os.replace(temp_name, image_path)
         finally:
             if os.path.exists(temp_name):
@@ -130,7 +147,7 @@ def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
         "description": clean_metadata(meta.get("ImageDescription")),
         "image": image_path.name,
     }
-    (WALLPAPER_DIR / f"{day:%Y-%m-%d}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+    metadata_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
     publish_login_wallpaper(image_path)
     if apply_wallpaper:
         uri = image_path.resolve().as_uri()
@@ -139,7 +156,34 @@ def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
     return image_path
 
 
+def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
+    WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = WALLPAPER_DIR / ".wcpotd.lock"
+    with lock_path.open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        return _update_locked(day, apply_wallpaper)
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--screen-width"]:
+        try:
+            print(screen_width())
+            return 0
+        except Exception as exc:
+            print(f"wcpotd: {exc}", file=sys.stderr)
+            return 1
+    download_only = sys.argv[1:] == ["--download-only"]
+    if sys.argv[1:] and not download_only:
+        print("Usage: wcpotd.py [--download-only|--screen-width]", file=sys.stderr)
+        return 2
+    if download_only:
+        try:
+            image = update(dt.date.today(), apply_wallpaper=False)
+        except Exception as exc:
+            print(f"wcpotd: {exc}", file=sys.stderr)
+            return 1
+        print(f"wcpotd: prepared {image}")
+        return 0
     if os.environ.get("XDG_CURRENT_DESKTOP", "").lower().find("cinnamon") < 0:
         print("wcpotd: Cinnamon session not detected; refusing to change the wallpaper.", file=sys.stderr)
         return 1
