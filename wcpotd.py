@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ import urllib.request
 API = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "wcpotd/1.0 (personal wallpaper updater; contact via GitHub)"
 WALLPAPER_DIR = Path.home() / "Pictures" / "wallpapers" / "iotd"
+LOGIN_WALLPAPER = Path("/usr/share/backgrounds/iotd/.current")
 
 
 def request_json(params: dict[str, str]) -> dict:
@@ -71,6 +73,23 @@ def clean_metadata(value: dict | None) -> str:
     return html.unescape(re.sub(r"<[^>]*>", "", str(value.get("value", "")))).strip()
 
 
+def publish_login_wallpaper(image_path: Path) -> None:
+    """Publish a greeter-readable copy when the installer created its shared dir."""
+    if not LOGIN_WALLPAPER.parent.is_dir():
+        return
+    if not os.access(LOGIN_WALLPAPER.parent, os.W_OK):
+        raise RuntimeError(f"Cannot update LightDM wallpaper at {LOGIN_WALLPAPER}; rerun the installer.")
+    fd, temp_name = tempfile.mkstemp(prefix=".wcpotd-current-", dir=LOGIN_WALLPAPER.parent)
+    try:
+        with os.fdopen(fd, "wb") as out, image_path.open("rb") as source:
+            shutil.copyfileobj(source, out)
+        os.chmod(temp_name, 0o644)
+        os.replace(temp_name, LOGIN_WALLPAPER)
+    finally:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
 def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
     WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
     file_title = potd_file(day)
@@ -112,6 +131,7 @@ def update(day: dt.date, apply_wallpaper: bool = True) -> Path:
         "image": image_path.name,
     }
     (WALLPAPER_DIR / f"{day:%Y-%m-%d}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+    publish_login_wallpaper(image_path)
     if apply_wallpaper:
         uri = image_path.resolve().as_uri()
         subprocess.run(["gsettings", "set", "org.cinnamon.desktop.background", "picture-uri", uri], check=True)

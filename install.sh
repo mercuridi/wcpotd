@@ -8,6 +8,9 @@ AUTOSTART_DIR="${HOME}/.config/autostart"
 WALLPAPER_DIR="${HOME}/Pictures/wallpapers/iotd"
 USER_BACKGROUND_DIR="${HOME}/.config/cinnamon/backgrounds"
 USER_FOLDERS_FILE="${USER_BACKGROUND_DIR}/user-folders.lst"
+LOGIN_WALLPAPER_DIR="/usr/share/backgrounds/iotd"
+LOGIN_WALLPAPER="${LOGIN_WALLPAPER_DIR}/.current"
+LIGHTDM_CONFIG="/etc/lightdm/lightdm-gtk-greeter.conf.d/99_wcpotd.conf"
 
 write_autostart() {
     mkdir -p "${AUTOSTART_DIR}"
@@ -31,6 +34,20 @@ add_background_folder() {
     fi
 }
 
+setup_login_background() {
+    local user_group
+    user_group="$(id -gn)"
+    sudo install -d -o root -g "${user_group}" -m 2775 "${LOGIN_WALLPAPER_DIR}"
+    sudo chown root:"${user_group}" "${LOGIN_WALLPAPER_DIR}"
+    sudo chmod 2775 "${LOGIN_WALLPAPER_DIR}"
+    if ! sudo test -e "${LOGIN_WALLPAPER}"; then
+        sudo install -o root -g root -m 0644 \
+            /usr/share/backgrounds/linuxmint/default_background.jpg "${LOGIN_WALLPAPER}"
+    fi
+    printf '[greeter]\nbackground=%s\nuser-background=false\n' "${LOGIN_WALLPAPER}" | sudo tee "${LIGHTDM_CONFIG}" >/dev/null
+    sudo chmod 0644 "${LIGHTDM_CONFIG}"
+}
+
 remove_background_folder_if_managed() {
     if [[ -f "${APP_DIR}/registered-iotd-folder" && -f "${USER_FOLDERS_FILE}" ]]; then
         local temp_file
@@ -51,6 +68,9 @@ run_now() {
 if [[ "${1:-}" == "--uninstall" ]]; then
     systemctl --user disable --now wcpotd.timer 2>/dev/null || true
     remove_background_folder_if_managed
+    if [[ -f "${LIGHTDM_CONFIG}" ]]; then
+        sudo rm -f "${LIGHTDM_CONFIG}" "${LOGIN_WALLPAPER}"
+    fi
     rm -f "${UNIT_DIR}/wcpotd.service" "${UNIT_DIR}/wcpotd.timer" \
         "${AUTOSTART_DIR}/wcpotd.desktop" "${BIN_DIR}/wcpotd"
     rm -rf "${APP_DIR}"
@@ -88,6 +108,12 @@ if ! command -v systemctl >/dev/null || ! command -v gsettings >/dev/null; then
     echo "This installer needs systemd user services and gsettings (Linux Mint Cinnamon)." >&2
     exit 1
 fi
+if ! command -v sudo >/dev/null; then
+    echo "Installing the LightDM login background needs sudo." >&2
+    exit 1
+fi
+sudo -v
+setup_login_background
 
 mkdir -p "${APP_DIR}" "${BIN_DIR}" "${UNIT_DIR}" "${AUTOSTART_DIR}"
 add_background_folder

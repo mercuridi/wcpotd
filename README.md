@@ -15,7 +15,8 @@ cd wcpotd
 
 The installer copies the updater to `~/.local`, enables a systemd **user** timer
 for local midnight, adds a Cinnamon login startup entry, and immediately runs an
-update. It does not need root privileges. When the computer is off at midnight,
+update. It asks for `sudo` once to configure LightDM and create a shared,
+greeter-readable current-image file. When the computer is off at midnight,
 the startup entry fetches the current day's image on the next Cinnamon login.
 If the user systemd manager was stopped across the missed time, the timer is
 persistent and also catches up when it starts. If the immediate update cannot
@@ -32,12 +33,18 @@ The installer registers `~/Pictures/wallpapers/iotd` in Cinnamon's per-user
 background folder list (`~/.config/cinnamon/backgrounds/user-folders.lst`). The
 folder appears as **iotd** in the Cinnamon Backgrounds browser, and the browser
 can show all downloaded daily images. Images stay in the user's home directory;
-the installer does not need to write to `/usr/share/backgrounds`.
+the installer keeps this archive separate from the greeter's copy. To let the
+pre-login LightDM GTK greeter display the latest image, the updater also
+atomically publishes a readable copy at `/usr/share/backgrounds/iotd/.current`.
+LightDM is configured to use that path. The installer does not restart LightDM,
+so the new setting takes effect when the greeter next starts (for example, at
+the next reboot or display-manager restart).
 
 ## Requirements
 
 - Linux Mint Cinnamon (X11)
-- Python 3, systemd user services, `gsettings`, and `xrandr`
+- Python 3, systemd user services, `gsettings`, `xrandr`, and `sudo` for initial
+  LightDM setup
 - Network access to Wikimedia Commons
 
 If `xrandr` is missing, install it with `sudo apt install x11-xserver-utils`.
@@ -67,7 +74,9 @@ From the cloned repository, run:
 
 This removes the installed updater, timer, and login entry. It keeps the
 wallpaper archive. If the installer added the `iotd` folder to Cinnamon's user
-folder list, uninstall removes that entry too.
+folder list, uninstall removes that entry too. It also removes wcpotd's LightDM
+configuration and shared current-image copy; the greeter returns to Mint's
+configured default when it next starts.
 
 ## Pause and resume
 
