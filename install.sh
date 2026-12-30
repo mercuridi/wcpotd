@@ -41,6 +41,13 @@ remove_background_folder_if_managed() {
     fi
 }
 
+run_now() {
+    if "${BIN_DIR}/wcpotd"; then
+        return 0
+    fi
+    echo "wcpotd is installed and scheduled, but the immediate update did not complete. Run ~/.local/bin/wcpotd from Cinnamon to retry." >&2
+}
+
 if [[ "${1:-}" == "--uninstall" ]]; then
     systemctl --user disable --now wcpotd.timer 2>/dev/null || true
     remove_background_folder_if_managed
@@ -68,6 +75,7 @@ if [[ "${1:-}" == "--enable" ]]; then
     systemctl --user daemon-reload
     systemctl --user enable --now wcpotd.timer
     echo "wcpotd resumed. It will update at midnight and on Cinnamon login."
+    run_now
     exit 0
 fi
 
@@ -117,6 +125,7 @@ write_autostart
 
 systemctl --user daemon-reload
 systemctl --user enable --now wcpotd.timer
+run_now
 echo "Installed. The wallpaper will update daily at midnight and on Cinnamon login."
 echo "Archive: ~/Pictures/wallpapers/iotd"
 echo "The iotd folder is registered with Cinnamon Backgrounds."

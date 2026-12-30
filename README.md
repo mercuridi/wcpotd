@@ -14,11 +14,13 @@ cd wcpotd
 ```
 
 The installer copies the updater to `~/.local`, enables a systemd **user** timer
-for local midnight, and adds a Cinnamon login startup entry. It does not need
-root privileges. When the computer is off at midnight, the startup entry fetches
-the current day's image on the next Cinnamon login. If the user systemd manager
-was stopped across the missed time, the timer is persistent and also catches up
-when it starts.
+for local midnight, adds a Cinnamon login startup entry, and immediately runs an
+update. It does not need root privileges. When the computer is off at midnight,
+the startup entry fetches the current day's image on the next Cinnamon login.
+If the user systemd manager was stopped across the missed time, the timer is
+persistent and also catches up when it starts. If the immediate update cannot
+finish because the desktop or network is unavailable, the installer leaves the
+timer enabled and prints a manual retry command.
 
 The image archive lives outside the repository at
 `~/Pictures/wallpapers/iotd/YYYY-MM-DD.<extension>`. A same-name JSON file
@@ -82,10 +84,11 @@ To resume midnight and login updates, run:
 ./install.sh --enable
 ```
 
-The `iotd` folder remains available in Cinnamon Backgrounds while updates are
-paused. You can also control only the midnight timer with `systemctl --user
-disable --now wcpotd.timer` and `systemctl --user enable --now wcpotd.timer`,
-but the installer commands also update the login startup entry.
+Enabling also runs an update immediately. The `iotd` folder remains available
+in Cinnamon Backgrounds while updates are paused. You can also control only the
+midnight timer with `systemctl --user disable --now wcpotd.timer` and
+`systemctl --user enable --now wcpotd.timer`, but the installer commands also
+update the login startup entry.
 
 ## Notes
 
