@@ -10,7 +10,9 @@ USER_BACKGROUND_DIR="${HOME}/.config/cinnamon/backgrounds"
 USER_FOLDERS_FILE="${USER_BACKGROUND_DIR}/user-folders.lst"
 LOGIN_WALLPAPER_DIR="/usr/share/backgrounds/iotd"
 LOGIN_WALLPAPER="${LOGIN_WALLPAPER_DIR}/.current"
-LIGHTDM_CONFIG="/etc/lightdm/lightdm-gtk-greeter.conf.d/99_wcpotd.conf"
+LIGHTDM_CONFIG="/etc/lightdm/slick-greeter.conf"
+OLD_GTK_LIGHTDM_CONFIG="/etc/lightdm/lightdm-gtk-greeter.conf.d/99_wcpotd.conf"
+LIGHTDM_BACKUP="/var/lib/wcpotd/slick-greeter.conf.original"
 
 write_autostart() {
     mkdir -p "${AUTOSTART_DIR}"
@@ -37,6 +39,10 @@ add_background_folder() {
 setup_login_background() {
     local user_group
     user_group="$(id -gn)"
+    if sudo test -f "${LIGHTDM_CONFIG}" && ! sudo test -f "${LIGHTDM_BACKUP}"; then
+        sudo install -d -m 0755 /var/lib/wcpotd
+        sudo install -m 0644 "${LIGHTDM_CONFIG}" "${LIGHTDM_BACKUP}"
+    fi
     sudo install -d -o root -g "${user_group}" -m 2775 "${LOGIN_WALLPAPER_DIR}"
     sudo chown root:"${user_group}" "${LOGIN_WALLPAPER_DIR}"
     sudo chmod 2775 "${LOGIN_WALLPAPER_DIR}"
@@ -44,8 +50,9 @@ setup_login_background() {
         sudo install -o root -g root -m 0644 \
             /usr/share/backgrounds/linuxmint/default_background.jpg "${LOGIN_WALLPAPER}"
     fi
-    printf '[greeter]\nbackground=%s\nuser-background=false\n' "${LOGIN_WALLPAPER}" | sudo tee "${LIGHTDM_CONFIG}" >/dev/null
+    printf '[Greeter]\nbackground=%s\ndraw-user-backgrounds=false\n' "${LOGIN_WALLPAPER}" | sudo tee "${LIGHTDM_CONFIG}" >/dev/null
     sudo chmod 0644 "${LIGHTDM_CONFIG}"
+    sudo rm -f "${OLD_GTK_LIGHTDM_CONFIG}"
 }
 
 remove_background_folder_if_managed() {
@@ -68,9 +75,13 @@ run_now() {
 if [[ "${1:-}" == "--uninstall" ]]; then
     systemctl --user disable --now wcpotd.timer 2>/dev/null || true
     remove_background_folder_if_managed
-    if [[ -f "${LIGHTDM_CONFIG}" ]]; then
-        sudo rm -f "${LIGHTDM_CONFIG}" "${LOGIN_WALLPAPER}"
+    if sudo test -f "${LIGHTDM_BACKUP}"; then
+        sudo install -m 0644 "${LIGHTDM_BACKUP}" "${LIGHTDM_CONFIG}"
+        sudo rm -f "${LIGHTDM_BACKUP}"
+    else
+        sudo rm -f "${LIGHTDM_CONFIG}"
     fi
+    sudo rm -f "${OLD_GTK_LIGHTDM_CONFIG}" "${LOGIN_WALLPAPER}"
     rm -f "${UNIT_DIR}/wcpotd.service" "${UNIT_DIR}/wcpotd.timer" \
         "${AUTOSTART_DIR}/wcpotd.desktop" "${BIN_DIR}/wcpotd"
     rm -rf "${APP_DIR}"

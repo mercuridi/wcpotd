@@ -34,11 +34,13 @@ background folder list (`~/.config/cinnamon/backgrounds/user-folders.lst`). The
 folder appears as **iotd** in the Cinnamon Backgrounds browser, and the browser
 can show all downloaded daily images. Images stay in the user's home directory;
 the installer keeps this archive separate from the greeter's copy. To let the
-pre-login LightDM GTK greeter display the latest image, the updater also
+pre-login Slick Greeter display the latest image, the updater also
 atomically publishes a readable copy at `/usr/share/backgrounds/iotd/.current`.
-LightDM is configured to use that path. The installer does not restart LightDM,
-so the new setting takes effect when the greeter next starts (for example, at
-the next reboot or display-manager restart).
+Slick Greeter is configured in `/etc/lightdm/slick-greeter.conf` to use that path.
+The installer does not restart LightDM, so the new setting takes effect when
+the greeter next starts (for example, at the next reboot or display-manager
+restart). If a Slick Greeter config already exists, the installer backs it up
+and restores it on uninstall.
 
 ## Requirements
 
